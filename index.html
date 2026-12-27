@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071b38">
+  <meta name="description" content="Surf Slide — ride the ice, pick your line, and fly.">
+  <title>Surf Slide</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 3 54 11 57 32Q54 50 32 61 10 50 7 32L10 11Z' fill='%2309284f' stroke='%239af1ff' stroke-width='3'/%3E%3Cpath d='M18 41Q19 25 32 20 45 25 46 41L43 46Q38 51 32 51 26 51 21 46Z' fill='%23102740' stroke='%23e4fbff' stroke-width='2'/%3E%3Cpath d='M25 38Q25 27 32 27 39 27 39 38L37 45Q35 48 32 48 29 48 27 45Z' fill='%23f7fdff'/%3E%3Cpath d='m28 36 4-2 4 2-4 4Z' fill='%23ffb84c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<meta property="og:title" content="Surf Slide" />
+<meta property="og:description" content="An endless downhill penguin sliding game featuring 3D graphics and procedural soundscapes." />
+<meta property="og:type" content="website" /></head>
+<body>
+  <main id="app" class="app-shell" aria-label="Surf Slide game">
+    <canvas id="gameCanvas" tabindex="-1" aria-label="Three dimensional penguin slide game"></canvas>
+    <div id="speedLines" class="speed-lines" aria-hidden="true"></div>
+
+    <section id="hud" class="hud hidden" aria-label="Run information">
+      <div class="hud-stats glass-panel">
+        <div class="stat"><span class="stat-label">DISTANCE</span><strong><span id="hudDistance">0</span><small>m</small></strong></div>
+        <div class="stat"><span class="stat-label">FISH</span><strong class="coin-value"><span class="fish-dot" aria-hidden="true">✦</span><span id="hudCoins">0</span></strong></div>
+        <div class="stat"><span class="stat-label">SPEED</span><strong><span id="hudSpeed">0</span><small>km/h</small></strong></div>
+        <div class="stat score-stat"><span class="stat-label">SCORE</span><strong id="hudScore">0</strong></div>
+      </div>
+      <div class="hud-actions">
+        <span id="modeBadge" class="mode-badge">SLIDE</span>
+        <button id="btnMuteHud" class="icon-button glass-panel" type="button" aria-label="Mute sound" title="Mute sound"><span class="sound-icon" aria-hidden="true">♫</span></button>
+        <button id="btnPause" class="icon-button glass-panel pause-icon" type="button" aria-label="Pause game" title="Pause"><span aria-hidden="true">Ⅱ</span></button>
+      </div>
+    </section>
+
+    <div id="hudSubbar" class="hud-subbar hidden" aria-label="Active power-up and ghost race">
+      <div id="powerUpHud" class="powerup-pill glass-panel hidden" aria-live="polite">
+        <svg class="powerup-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="ring-bg" cx="18" cy="18" r="15" />
+          <circle id="powerUpRingFill" class="ring-fill" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="0" />
+        </svg>
+        <div class="powerup-meta">
+          <span id="powerUpName" class="powerup-name">FLIGHT</span>
+          <strong id="powerUpTimer" class="powerup-timer">6.5s</strong>
+        </div>
+      </div>
+      <div id="ghostRaceHud" class="ghost-race-pill glass-panel hidden" aria-label="Ghost race standings">
+        <span class="ghost-title">YOU vs BEST vs 2nd BEST</span>
+        <span id="ghostRaceLine" class="ghost-line">AHEAD</span>
+      </div>
+    </div>
+
+    <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+
+    <section id="screenMenu" class="screen screen-menu" aria-label="Main menu">
+      <div class="menu-topline"><span class="eyebrow"><i></i> ARCTIC RUN SERIES</span><span class="edition">EST. 2026</span></div>
+      <div class="menu-content">
+        <div class="crest-wrap" aria-hidden="true">
+          <svg class="crest" viewBox="0 0 180 180" role="img" focusable="false">
+            <defs>
+              <linearGradient id="crestIce" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b5f7ff"/><stop offset=".52" stop-color="#43c9f4"/><stop offset="1" stop-color="#2087e9"/></linearGradient>
+              <linearGradient id="crestBelly" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d9f6ff"/></linearGradient>
+              <filter id="crestShadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="8" stdDeviation="5" flood-color="#062455" flood-opacity=".35"/></filter>
+            </defs>
+            <path d="M90 8 151 31 159 88Q151 137 90 169 29 137 21 88L29 31Z" fill="#09284f" stroke="#9af1ff" stroke-width="4"/>
+            <path d="M90 17 143 37 150 87Q143 126 90 155 37 126 30 87L37 37Z" fill="url(#crestIce)" stroke="#e1fcff" stroke-width="2"/>
+            <path d="M48 113Q49 75 67 57 77 48 90 51 104 48 115 59 132 77 132 113L128 125Q111 139 90 139 68 139 51 125Z" fill="#102740" stroke="#e4fbff" stroke-width="3" filter="url(#crestShadow)"/>
+            <path d="M67 100Q67 70 90 70 114 70 114 101L111 122Q101 131 90 131 78 131 69 122Z" fill="url(#crestBelly)"/>
+            <ellipse cx="78" cy="88" rx="4.6" ry="6" fill="#f7fdff"/><ellipse cx="102" cy="88" rx="4.6" ry="6" fill="#f7fdff"/>
+            <path d="m82 98 8-4 8 4-8 7Z" fill="#ffb84c" stroke="#e58b30" stroke-width="1.5"/>
+            <path d="M46 107Q30 105 27 96M134 107q16-2 19-11" fill="none" stroke="#d5fbff" stroke-width="7" stroke-linecap="round"/>
+            <path d="M50 144h80" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>
+            <text x="90" y="157" text-anchor="middle" fill="#fff" font-size="11" font-weight="900" letter-spacing="2">SURF SLIDE</text>
+          </svg>
+        </div>
+        <p class="hero-kicker">PICK YOUR LINE. CATCH THE SKY.</p>
+        <h1 tabindex="-1">Surf <em>Slide</em></h1>
+        <p class="hero-copy">One cool penguin. Endless downhill.</p>
+        <button id="btnPlay" class="primary-button" type="button"><span>LET’S RIDE</span><b aria-hidden="true">➜</b></button>
+        <div class="menu-record glass-panel">
+          <div><span class="record-icon" aria-hidden="true">✧</span><span class="record-label">PERSONAL BEST</span></div>
+          <div class="record-values"><span><b id="menuBestScore">0</b><small>score</small></span><i></i><span><b id="menuBestDist">0</b><small>meters</small></span></div>
+        </div>
+        <p class="control-hint"><span class="drag-glyph" aria-hidden="true">↔</span> DRAG ANYWHERE TO STEER</p>
+      </div>
+      <button id="btnMuteMenu" class="menu-mute icon-button glass-panel" type="button" aria-label="Mute sound" title="Mute sound"><span class="sound-icon" aria-hidden="true">♫</span></button>
+      <div class="menu-footer">FIND YOUR FLOW <span>•</span> FOLLOW THE FROST</div>
+    </section>
+
+    <section id="screenPause" class="screen modal-screen hidden" aria-label="Paused" aria-hidden="true">
+      <div class="modal-card pause-card">
+        <div class="modal-symbol pause-symbol" aria-hidden="true">Ⅱ</div>
+        <p class="eyebrow">TAKE A BREATHER</p>
+        <h2 tabindex="-1">Paused</h2>
+        <p class="modal-copy">Your icy line is waiting.</p>
+        <button id="btnResume" class="primary-button" type="button"><span>KEEP RIDING</span><b aria-hidden="true">➜</b></button>
+        <div class="secondary-actions">
+          <button id="btnPauseMute" class="secondary-button" type="button"><span class="sound-icon" aria-hidden="true">♫</span> SOUND ON</button>
+          <button id="btnPauseMenu" class="secondary-button" type="button">QUIT RUN</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenResults" class="screen modal-screen hidden" aria-label="Run results" aria-hidden="true">
+      <div class="modal-card results-card">
+        <div class="result-glow" aria-hidden="true">✦</div>
+        <p class="eyebrow">RUN COMPLETE</p>
+        <h2 tabindex="-1">Nice slide!</h2>
+        <p id="resReason" class="result-reason">That was a cool run.</p>
+        <div class="result-score"><span>FINAL SCORE</span><strong id="resScore">0</strong></div>
+        <div class="result-grid">
+          <div><span>DISTANCE</span><strong><b id="resDistance">0</b> <small>m</small></strong></div>
+          <div><span>FISH CAUGHT</span><strong><b id="resCoins">0</b></strong></div>
+        </div>
+        <div class="result-best"><span>PERSONAL BEST</span><strong id="resBest">0</strong><span id="resNewBest" class="new-best hidden">NEW BEST!</span></div>
+        <div class="result-actions">
+          <button id="btnReplay" class="primary-button" type="button"><span>RIDE AGAIN</span><b aria-hidden="true">↻</b></button>
+          <button id="btnResultsMenu" class="secondary-button" type="button">BACK TO MENU</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

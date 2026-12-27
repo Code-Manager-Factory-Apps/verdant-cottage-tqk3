@@ -1,0 +1,29 @@
+{
+  "title": "Surf Slide",
+  "kicker": "PICK YOUR LINE. CATCH THE SKY.",
+  "heroCopy": "One cool penguin. Endless downhill.",
+  "playCta": "LET’S RIDE",
+  "pace": {
+    "startSpeedMps": 22.95,
+    "maxSpeedMps": 40.8,
+    "rampPerSec": 0.187,
+    "gliderSpeedMps": 28.9,
+    "reductionVsBaseline": "15%"
+  },
+  "airPhysics": {
+    "hopVelocity": 12.4,
+    "bigHopVelocity": 15.8,
+    "gravity": 18.5,
+    "gliderGapLengthM": 132
+  },
+  "powerUps": {
+    "minSpawnDistanceM": 155,
+    "flight": { "label": "FLIGHT", "durationSec": 6.5 },
+    "super": { "label": "SUPER", "durationSec": 7.0, "smashBonus": 50 },
+    "magnet": { "label": "MAGNET", "durationSec": 8.0, "radiusM": 14.5 }
+  },
+  "ghosts": {
+    "maxSavedRuns": 2,
+    "raceLabel": "YOU vs BEST vs 2nd BEST"
+  }
+}
