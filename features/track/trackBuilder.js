@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COLORS, TRACK } from '../../shared/constants.js';
+import { BIOMES } from '../../shared/biomes.js';
 
 const CHUNK = TRACK.SEGMENT_STEP;
 const BEHIND = 24;
@@ -59,25 +60,35 @@ export class TrackBuilder {
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, metalness: 0.08, side: THREE.DoubleSide });
     this.rimMaterial = new THREE.MeshStandardMaterial({ color: COLORS.iceRail, roughness: 0.28, metalness: 0.04, emissive: 0x6acfff, emissiveIntensity: 0.18 });
     this.riskMaterial = new THREE.MeshStandardMaterial({ color: COLORS.riskAccent, emissive: COLORS.riskAccent, emissiveIntensity: 0.55, roughness: 0.42 });
+    this.biomeDuration = 2.0;
+    this.biomeElapsed = 2.0;
+    this.biomeFrom = null;
+    this.biomeTo = null;
     this._buildWorld();
+    this.setBiome(BIOMES[0], true);
   }
 
   _buildWorld() {
     const scene = this.scene;
     scene.background = new THREE.Color(COLORS.skyTop);
     scene.fog = new THREE.Fog(COLORS.fog, 95, 690);
-    scene.add(new THREE.HemisphereLight(0xdff8ff, 0x4c79a5, 1.55));
+    this.hemiLight = new THREE.HemisphereLight(0xdff8ff, 0x4c79a5, 1.55);
+    scene.add(this.hemiLight);
     const sun = new THREE.DirectionalLight(0xfff8e9, 2.25);
     sun.position.set(-80, 135, 65); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
     sun.shadow.camera.top = 120; sun.shadow.camera.bottom = -80;
+    this.sunLight = sun;
     scene.add(sun);
     const fill = new THREE.DirectionalLight(0x7ad8ff, 0.7);
-    fill.position.set(65, 36, -44); scene.add(fill);
+    fill.position.set(65, 36, -44);
+    this.fillLight = fill;
+    scene.add(fill);
 
     this.mountainGroup = new THREE.Group(); scene.add(this.mountainGroup);
     this.mountainMeshes = [];
+    this.mountainPeaks = [];
     const palette = [0xaad7f3, 0x8dbfe2, 0xc2e6f8, 0x759ec7];
     for (let i = 0; i < 28; i++) {
       const radius = 23 + (i * 13 % 34);
@@ -87,7 +98,8 @@ export class TrackBuilder {
       const peak = new THREE.Mesh(geom, mat);
       peak.position.set((i % 2 ? 1 : -1) * (80 + (i % 5) * 17), height * 0.45 - 4, (i - 14) * 54);
       peak.rotation.y = i * 1.73;
-      this.mountainGroup.add(peak); this.mountainMeshes.push(peak);
+      peak.userData.paletteIdx = i % 4;
+      this.mountainGroup.add(peak); this.mountainMeshes.push(peak); this.mountainPeaks.push(peak);
       if (i % 3 === 0) {
         const cap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.43, height * 0.34, 5), new THREE.MeshStandardMaterial({ color: 0xf0fbff, roughness: 0.84, flatShading: true }));
         cap.position.set(peak.position.x, height * 0.79, peak.position.z); cap.rotation.y = peak.rotation.y;
@@ -147,8 +159,78 @@ export class TrackBuilder {
     item.marker.position.copy(mp); item.marker.quaternion.copy(item.rims[1].quaternion); item.marker.visible = markerOn;
   }
 
-  update(s) {
-    if (this.disposed) return;
+  _capturePalette() {
+    return {
+      iceTint: this.material.color.clone(),
+      railColor: this.rimMaterial.color.clone(),
+      railEmissive: this.rimMaterial.emissive.clone(),
+      railEmissiveIntensity: this.rimMaterial.emissiveIntensity,
+      riskColor: this.riskMaterial.color.clone(),
+      hemiSky: this.hemiLight.color.clone(),
+      hemiGround: this.hemiLight.groundColor.clone(),
+      sunColor: this.sunLight.color.clone(),
+      fillColor: this.fillLight.color.clone(),
+      mountains: [0, 1, 2, 3].map((idx) => {
+        const peak = this.mountainPeaks.find((m) => m.userData.paletteIdx === idx);
+        return peak ? peak.material.color.clone() : new THREE.Color(0xaad7f3);
+      }),
+    };
+  }
+
+  _applyPalette(from, to, t) {
+    this.material.color.copy(from.iceTint).lerp(to.iceTint, t);
+    this.rimMaterial.color.copy(from.railColor).lerp(to.railColor, t);
+    this.rimMaterial.emissive.copy(from.railEmissive).lerp(to.railEmissive, t);
+    this.rimMaterial.emissiveIntensity = THREE.MathUtils.lerp(from.railEmissiveIntensity, to.railEmissiveIntensity, t);
+    this.riskMaterial.color.copy(from.riskColor).lerp(to.riskColor, t);
+    this.riskMaterial.emissive.copy(from.riskColor).lerp(to.riskColor, t);
+    this.hemiLight.color.copy(from.hemiSky).lerp(to.hemiSky, t);
+    this.hemiLight.groundColor.copy(from.hemiGround).lerp(to.hemiGround, t);
+    this.sunLight.color.copy(from.sunColor).lerp(to.sunColor, t);
+    this.fillLight.color.copy(from.fillColor).lerp(to.fillColor, t);
+    for (const peak of this.mountainPeaks) {
+      const idx = peak.userData.paletteIdx;
+      peak.material.color.copy(from.mountains[idx]).lerp(to.mountains[idx], t);
+    }
+  }
+
+  setBiome(biome, immediate = false) {
+    if (!biome) return;
+    const spireScale = biome.spireScale || 1;
+    const widthScale = spireScale > 1.4 ? 0.68 : 1;
+    this.mountainGroup.scale.set(widthScale, spireScale, 1);
+
+    const target = {
+      iceTint: new THREE.Color(biome.iceTint),
+      railColor: new THREE.Color(biome.railColor),
+      railEmissive: new THREE.Color(biome.railEmissive),
+      railEmissiveIntensity: biome.railEmissiveIntensity,
+      riskColor: new THREE.Color(biome.riskColor),
+      hemiSky: new THREE.Color(biome.fillSky),
+      hemiGround: new THREE.Color(biome.fillGround),
+      sunColor: new THREE.Color(biome.sunColor),
+      fillColor: new THREE.Color(biome.rimColor),
+      mountains: biome.mountainPalette.map((c) => new THREE.Color(c)),
+    };
+    if (immediate) {
+      this.biomeFrom = target;
+      this.biomeTo = target;
+      this.biomeElapsed = this.biomeDuration;
+      this._applyPalette(target, target, 1);
+      return;
+    }
+    this.biomeFrom = this._capturePalette();
+    this.biomeTo = target;
+    this.biomeElapsed = 0;
+  }
+
+  update(s, dt = 0) {
+    if (this.disposed || !Number.isFinite(s)) return;
+    if (dt > 0 && this.biomeFrom && this.biomeTo && this.biomeElapsed < this.biomeDuration) {
+      this.biomeElapsed = Math.min(this.biomeDuration, this.biomeElapsed + dt);
+      const t = THREE.MathUtils.smoothstep(this.biomeElapsed / this.biomeDuration, 0, 1);
+      this._applyPalette(this.biomeFrom, this.biomeTo, t);
+    }
     const first = Math.max(0, Math.floor((s - BEHIND) / CHUNK) * CHUNK);
     const end = Math.floor((s + AHEAD) / CHUNK) * CHUNK;
     const starts = [];

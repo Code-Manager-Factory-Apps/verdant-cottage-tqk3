@@ -31,7 +31,8 @@
       </div>
     </section>
 
-    <div id="hudSubbar" class="hud-subbar hidden" aria-label="Active power-up and ghost race">
+    <div id="hudSubbar" class="hud-subbar hidden" aria-label="Active stage, power-up and ghost race">
+      <div id="hudStage" class="stage-pill glass-panel" aria-label="Current stage">STAGE 1 · DAYBREAK ICE</div>
       <div id="powerUpHud" class="powerup-pill glass-panel hidden" aria-live="polite">
         <svg class="powerup-ring" viewBox="0 0 36 36" aria-hidden="true">
           <circle class="ring-bg" cx="18" cy="18" r="15" />
@@ -48,7 +49,10 @@
       </div>
     </div>
 
-    <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+    <div id="bannerStack" class="banner-stack">
+      <div id="stageBanner" class="stage-banner" role="status" aria-live="polite"></div>
+      <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+    </div>
 
     <section id="screenMenu" class="screen screen-menu" aria-label="Main menu">
       <div class="menu-topline"><span class="eyebrow"><i></i> ARCTIC RUN SERIES</span><span class="edition">EST. 2026</span></div>

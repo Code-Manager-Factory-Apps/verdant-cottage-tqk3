@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COLORS } from '../../shared/constants.js';
+import { BIOMES } from '../../shared/biomes.js';
 
 const PARTICLE_COUNT = 240;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -12,9 +13,10 @@ function makeSky() {
     uniforms: {
       top: { value: new THREE.Color(COLORS.skyTop) },
       horizon: { value: new THREE.Color(COLORS.skyHorizon) },
+      glowColor: { value: new THREE.Color(0x4d7380) },
     },
     vertexShader: 'varying vec3 vWorld; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying vec3 vWorld; void main(){ float h=normalize(vWorld).y; float t=smoothstep(-0.2,0.68,h); vec3 c=mix(horizon,top,t); float glow=pow(max(0.0,1.0-abs(h+0.02)*3.2),3.0); c+=vec3(0.3,0.45,0.5)*glow; gl_FragColor=vec4(c,1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 glowColor; varying vec3 vWorld; void main(){ float h=normalize(vWorld).y; float t=smoothstep(-0.2,0.68,h); vec3 c=mix(horizon,top,t); float glow=pow(max(0.0,1.0-abs(h+0.02)*3.2),3.0); c+=glowColor*glow; gl_FragColor=vec4(c,1.0); }',
   });
   const dome = new THREE.Mesh(geometry, material);
   dome.frustumCulled = false;
@@ -85,6 +87,74 @@ function makeEnvironment(renderer) {
   }
 }
 
+function makeStars() {
+  const count = 140;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(0.12 + Math.random() * 0.85);
+    const r = 520;
+    positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = r * Math.cos(phi);
+    positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xeaf6ff, size: 3.2, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+  const points = new THREE.Points(geo, mat);
+  points.visible = false;
+  points.renderOrder = -8;
+  return points;
+}
+
+function makeAurora() {
+  const group = new THREE.Group();
+  const configs = [
+    { color: 0x3ef5a8, y: 150, z: -260, rot: 0.14, phase: 0 },
+    { color: 0x9b5cff, y: 175, z: -310, rot: -0.1, phase: 1.8 },
+    { color: 0x55ffd8, y: 130, z: -220, rot: 0.06, phase: 3.4 },
+  ];
+  for (const cfg of configs) {
+    const geo = new THREE.PlaneGeometry(280, 32, 16, 1);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const t = x / 140;
+      pos.setY(i, pos.getY(i) + Math.sin(t * 2.2 + cfg.phase) * 14);
+      pos.setZ(i, Math.cos(t * 1.4) * 32);
+    }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshBasicMaterial({
+      color: cfg.color, transparent: true, opacity: 0.34,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(0, cfg.y, cfg.z);
+    mesh.rotation.z = cfg.rot;
+    group.add(mesh);
+  }
+  group.visible = false;
+  group.renderOrder = -7;
+  return group;
+}
+
+function makeLanterns() {
+  const count = 48;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? 1 : -1;
+    positions[i * 3] = side * (36 + (i % 5) * 9);
+    positions[i * 3 + 1] = -8 + (i % 4) * 4.5;
+    positions[i * 3 + 2] = -30 - Math.floor(i / 2) * 15;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xffc66d, size: 4.0, sizeAttenuation: true, transparent: true, opacity: 0.92, depthWrite: false, fog: true });
+  const points = new THREE.Points(geo, mat);
+  points.visible = false;
+  return points;
+}
+
 /**
  * Manages sky dome, lighting, distant alpine canyon silhouettes, and bounded snow/burst particles.
  */
@@ -148,6 +218,20 @@ export class EffectsManager {
     };
 
     this.particles = [];
+    this.stars = makeStars();
+    this.sky.add(this.stars);
+    this.auroraGroup = makeAurora();
+    this.sky.add(this.auroraGroup);
+    this.lanterns = makeLanterns();
+    this.canyon.add(this.lanterns);
+
+    this.biomeDuration = 2.0;
+    this.biomeElapsed = 2.0;
+    this.biomeFrom = null;
+    this.biomeTo = null;
+    this.activeDecor = BIOMES[0].decor;
+    this._colorScratch = new THREE.Color();
+    this.setBiome(BIOMES[0], true);
     this.free = [];
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const mesh = new THREE.Mesh(this.particleGeo, this.particleMats.snow);
@@ -166,6 +250,67 @@ export class EffectsManager {
       this.free.push(p);
     }
     this.snowClock = 0;
+  }
+
+  _capturePalette() {
+    return {
+      skyTop: this.sky.material.uniforms.top.value.clone(),
+      skyHorizon: this.sky.material.uniforms.horizon.value.clone(),
+      skyGlow: this.sky.material.uniforms.glowColor.value.clone(),
+      fog: this.scene.fog.color.clone(),
+      sunColor: this.sun.color.clone(),
+      fillSky: this.fill.color.clone(),
+      fillGround: this.fill.groundColor.clone(),
+      rimColor: this.rim.color.clone(),
+      snowColor: this.particleMats.snow.color.clone(),
+      canyonTint: this.mountainMaterials[0].color.clone(),
+    };
+  }
+
+  _applyPalette(from, to, t) {
+    const setLerp = (target, a, b) => { target.copy(a).lerp(b, t); };
+    setLerp(this.sky.material.uniforms.top.value, from.skyTop, to.skyTop);
+    setLerp(this.sky.material.uniforms.horizon.value, from.skyHorizon, to.skyHorizon);
+    setLerp(this.sky.material.uniforms.glowColor.value, from.skyGlow, to.skyGlow);
+    setLerp(this.scene.fog.color, from.fog, to.fog);
+    if (this.scene.background?.isColor) setLerp(this.scene.background, from.skyTop, to.skyTop);
+    setLerp(this.sun.color, from.sunColor, to.sunColor);
+    setLerp(this.fill.color, from.fillSky, to.fillSky);
+    setLerp(this.fill.groundColor, from.fillGround, to.fillGround);
+    setLerp(this.rim.color, from.rimColor, to.rimColor);
+    setLerp(this.particleMats.snow.color, from.snowColor, to.snowColor);
+    for (const mat of this.mountainMaterials) setLerp(mat.color, from.canyonTint, to.canyonTint);
+  }
+
+  setBiome(biome, immediate = false) {
+    if (!biome) return;
+    this.activeDecor = biome.decor;
+    this.stars.visible = biome.decor === 'stars' || biome.decor === 'aurora';
+    this.auroraGroup.visible = biome.decor === 'aurora';
+    this.lanterns.visible = biome.decor === 'harbour';
+
+    const target = {
+      skyTop: new THREE.Color(biome.skyTop),
+      skyHorizon: new THREE.Color(biome.skyHorizon),
+      skyGlow: new THREE.Color(biome.skyGlow),
+      fog: new THREE.Color(biome.fog),
+      sunColor: new THREE.Color(biome.sunColor),
+      fillSky: new THREE.Color(biome.fillSky),
+      fillGround: new THREE.Color(biome.fillGround),
+      rimColor: new THREE.Color(biome.rimColor),
+      snowColor: new THREE.Color(biome.snowColor),
+      canyonTint: new THREE.Color(biome.canyonTint),
+    };
+    if (immediate) {
+      this.biomeFrom = target;
+      this.biomeTo = target;
+      this.biomeElapsed = this.biomeDuration;
+      this._applyPalette(target, target, 1);
+      return;
+    }
+    this.biomeFrom = this._capturePalette();
+    this.biomeTo = target;
+    this.biomeElapsed = 0;
   }
 
   _emit(pos, count, kind, opts = {}) {
@@ -253,6 +398,19 @@ export class EffectsManager {
 
     if (safeDt <= 0) return;
 
+    if (this.biomeFrom && this.biomeTo && this.biomeElapsed < this.biomeDuration) {
+      this.biomeElapsed = Math.min(this.biomeDuration, this.biomeElapsed + safeDt);
+      const t = THREE.MathUtils.smoothstep(this.biomeElapsed / this.biomeDuration, 0, 1);
+      this._applyPalette(this.biomeFrom, this.biomeTo, t);
+    }
+
+    if (this.auroraGroup.visible) {
+      const now = performance.now() * 0.001;
+      this.auroraGroup.children.forEach((ribbon, idx) => {
+        ribbon.material.opacity = 0.28 + 0.1 * Math.sin(now * (0.9 + idx * 0.3) + idx);
+      });
+    }
+
     for (const p of this.particles) {
       if (p.life <= 0) continue;
       p.life -= safeDt;
@@ -284,6 +442,67 @@ export class EffectsManager {
     this.snowClock = 0;
   }
 
+  _capturePalette() {
+    return {
+      skyTop: this.sky.material.uniforms.top.value.clone(),
+      skyHorizon: this.sky.material.uniforms.horizon.value.clone(),
+      skyGlow: this.sky.material.uniforms.glowColor.value.clone(),
+      fog: this.scene.fog.color.clone(),
+      sunColor: this.sun.color.clone(),
+      fillSky: this.fill.color.clone(),
+      fillGround: this.fill.groundColor.clone(),
+      rimColor: this.rim.color.clone(),
+      snowColor: this.particleMats.snow.color.clone(),
+      canyonTint: this.mountainMaterials[0].color.clone(),
+    };
+  }
+
+  _applyPalette(from, to, t) {
+    const setLerp = (target, a, b) => { target.copy(a).lerp(b, t); };
+    setLerp(this.sky.material.uniforms.top.value, from.skyTop, to.skyTop);
+    setLerp(this.sky.material.uniforms.horizon.value, from.skyHorizon, to.skyHorizon);
+    setLerp(this.sky.material.uniforms.glowColor.value, from.skyGlow, to.skyGlow);
+    setLerp(this.scene.fog.color, from.fog, to.fog);
+    if (this.scene.background?.isColor) setLerp(this.scene.background, from.skyTop, to.skyTop);
+    setLerp(this.sun.color, from.sunColor, to.sunColor);
+    setLerp(this.fill.color, from.fillSky, to.fillSky);
+    setLerp(this.fill.groundColor, from.fillGround, to.fillGround);
+    setLerp(this.rim.color, from.rimColor, to.rimColor);
+    setLerp(this.particleMats.snow.color, from.snowColor, to.snowColor);
+    for (const mat of this.mountainMaterials) setLerp(mat.color, from.canyonTint, to.canyonTint);
+  }
+
+  setBiome(biome, immediate = false) {
+    if (!biome) return;
+    this.activeDecor = biome.decor;
+    this.stars.visible = biome.decor === 'stars' || biome.decor === 'aurora';
+    this.auroraGroup.visible = biome.decor === 'aurora';
+    this.lanterns.visible = biome.decor === 'harbour';
+
+    const target = {
+      skyTop: new THREE.Color(biome.skyTop),
+      skyHorizon: new THREE.Color(biome.skyHorizon),
+      skyGlow: new THREE.Color(biome.skyGlow),
+      fog: new THREE.Color(biome.fog),
+      sunColor: new THREE.Color(biome.sunColor),
+      fillSky: new THREE.Color(biome.fillSky),
+      fillGround: new THREE.Color(biome.fillGround),
+      rimColor: new THREE.Color(biome.rimColor),
+      snowColor: new THREE.Color(biome.snowColor),
+      canyonTint: new THREE.Color(biome.canyonTint),
+    };
+    if (immediate) {
+      this.biomeFrom = target;
+      this.biomeTo = target;
+      this.biomeElapsed = this.biomeDuration;
+      this._applyPalette(target, target, 1);
+      return;
+    }
+    this.biomeFrom = this._capturePalette();
+    this.biomeTo = target;
+    this.biomeElapsed = 0;
+  }
+
   /**
    * Remove all created objects and dispose geometries, materials, and environment map.
    */
@@ -291,6 +510,14 @@ export class EffectsManager {
     this.scene.remove(this.sky, this.sun, this.sun.target, this.fill, this.rim, this.canyon);
     this.sky.geometry.dispose();
     this.sky.material.dispose();
+    this.stars.geometry.dispose();
+    this.stars.material.dispose();
+    this.auroraGroup.traverse((object) => {
+      object.geometry?.dispose?.();
+      object.material?.dispose?.();
+    });
+    this.lanterns.geometry.dispose();
+    this.lanterns.material.dispose();
     this.canyon.traverse((object) => object.geometry?.dispose?.());
     for (const material of this.mountainMaterials) material.dispose();
     for (const p of this.particles) this.scene.remove(p.mesh);

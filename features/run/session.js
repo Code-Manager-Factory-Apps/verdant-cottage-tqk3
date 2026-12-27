@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA, PLAYER, POWERUPS, SCORE, SPEED } from '../../shared/constants.js';
+import { BIOMES, computeAdaptiveVerticalFov, getStageInfo } from '../../shared/biomes.js';
 import { getPipeOffset } from '../track/trackModel.js';
 import { saveBest, saveMuted } from '../../shared/storage.js';
 
@@ -13,21 +14,35 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
     best: stats.bestScore, bestDistance: stats.bestDistance, lateral: 0, s: 30, muted: stats.muted,
     nearMisses: 0, activePowerUp: null, powerUpTimeLeft: 0, powerUpDuration: 1,
     airTime: 0, lastAirTime: 0, airHeight: 0, runElapsed: 0, smashes: 0, landings: 0,
-    debugRun: false,
+    debugRun: false, stage: 1, stageName: BIOMES[0].name,
   };
   const target = new THREE.Vector3(), cameraPosition = new THREE.Vector3();
   const negTangent = new THREE.Vector3(), orientMat = new THREE.Matrix4(), orientQuat = new THREE.Quaternion();
   const rollQuat = new THREE.Quaternion(), localZ = new THREE.Vector3(0, 0, 1);
   let lateralSpeed = 0, forkLockIndex = -1, jumpVelocity = 0, hopActive = false;
 
+  function getCameraRig(aspect, glider, speedFrac) {
+    const safeAspect = Number.isFinite(aspect) && aspect > 0.05 ? aspect : 1;
+    const portraitT = clamp((1 - safeAspect) / 0.55, 0, 1);
+    const gliderScale = glider ? 1.22 : 1;
+    const followZ = THREE.MathUtils.lerp(5.8, 4.8, portraitT) * gliderScale;
+    const followY = THREE.MathUtils.lerp(2.9, 3.8, portraitT) * gliderScale;
+    const targetY = THREE.MathUtils.lerp(2.55, 2.15, portraitT) * (glider ? 1.18 : 1);
+    const lookAhead = THREE.MathUtils.lerp(14, 13, portraitT);
+    const desiredHFov = glider ? 95 : 82 + speedFrac * 12;
+    const maxVFov = THREE.MathUtils.lerp(70, 58, portraitT) + (glider ? 6 : 0);
+    const desiredFov = Math.min(maxVFov, computeAdaptiveVerticalFov(safeAspect, desiredHFov, 54, 95));
+    return { followZ, followY, targetY, lookAhead, desiredFov };
+  }
+
   function updateCamera(frame, dt, glider, snap = false) {
-    const offset = glider ? CAMERA.GLIDER_OFFSET : CAMERA.SLIDE_OFFSET;
-    target.copy(frame.pos).addScaledVector(frame.up, offset[1]).addScaledVector(frame.tangent, CAMERA.LOOK_AHEAD_S);
-    cameraPosition.copy(frame.pos).addScaledVector(frame.up, offset[1] + state.airHeight * 0.12).addScaledVector(frame.tangent, -offset[2]);
+    const speedFrac = clamp((state.speed - SPEED.START) / (SPEED.MAX - SPEED.START), 0, 1);
+    const rig = getCameraRig(camera.aspect, glider, speedFrac);
+    target.copy(frame.pos).addScaledVector(frame.up, rig.targetY + state.airHeight * 0.72).addScaledVector(frame.tangent, rig.lookAhead);
+    cameraPosition.copy(frame.pos).addScaledVector(frame.up, rig.followY + state.airHeight * 0.92).addScaledVector(frame.tangent, -rig.followZ);
     if (snap) camera.position.copy(cameraPosition);
     else camera.position.lerp(cameraPosition, 1 - Math.exp(-4.4 * dt));
-    const desiredFov = glider ? CAMERA.GLIDER_FOV : CAMERA.BASE_FOV + Math.min(1, (state.speed - SPEED.START) / (SPEED.MAX - SPEED.START)) * (CAMERA.MAX_FOV - CAMERA.BASE_FOV);
-    camera.fov = snap ? desiredFov : damp(camera.fov, desiredFov, glider ? 2.4 : 3.2, dt);
+    camera.fov = snap ? rig.desiredFov : damp(camera.fov, rig.desiredFov, glider ? 2.4 : 3.2, dt);
     camera.updateProjectionMatrix(); camera.up.copy(frame.up); camera.lookAt(target);
   }
 
@@ -53,13 +68,28 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
     return { frame, playerPos: penguin.group.position, playerU };
   }
 
+  function syncStage(immediate = false) {
+    const { stage, biome } = getStageInfo(state.distance);
+    if (!immediate && stage === state.stage) return false;
+    const changed = stage !== state.stage;
+    state.stage = stage;
+    state.stageName = biome.name;
+    effects.setBiome(biome, immediate);
+    trackBuilder.setBiome(biome, immediate);
+    if (!immediate && changed && state.running) {
+      hud.showStageBanner(stage, biome.name);
+    }
+    return changed;
+  }
+
   function clearRun() {
     track.reset(); trackBuilder.reset(); entities.reset(); effects.reset(); penguin.reset();
     penguin.group.quaternion.identity(); steering.reset(); lateralSpeed = 0; state.airHeight = 0; jumpVelocity = 0; hopActive = false;
     Object.assign(state, { s: 0, distance: 0, coins: 0, score: 0, speed: SPEED.START, arm: 'center', lateral: 0,
       gliding: false, mode: 'slide', nearMisses: 0, activePowerUp: null, powerUpTimeLeft: 0, powerUpDuration: 1,
-      airTime: 0, lastAirTime: 0, runElapsed: 0, smashes: 0, landings: 0, debugRun: false });
+      airTime: 0, lastAirTime: 0, runElapsed: 0, smashes: 0, landings: 0, debugRun: false, stage: 1, stageName: BIOMES[0].name });
     forkLockIndex = -1;
+    syncStage(true);
   }
 
   function startRun() {
@@ -79,6 +109,7 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
   function endRun(reason) {
     if (!state.running) return;
     state.running = false; state.paused = false; state.mode = 'over'; state.gliding = false; hopActive = false;
+    syncStage(true);
     state.activePowerUp = null; state.powerUpTimeLeft = 0; penguin.setPowerUp(null); steering.setEnabled(false); audio.updateAmbient({ running: false }); audio.playCrash();
     effects.emitCrashBurst(penguin.group.position); penguin.triggerCrash();
     const finalScore = Math.max(0, Math.floor(state.score)), finalDistance = Math.max(0, Math.floor(state.distance));
@@ -122,7 +153,8 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
   function refreshHud() {
     hud.updateHud({ distance: state.distance, coins: state.coins, speedKmh: state.speed * 3.6, score: state.score, mode: state.mode,
       speedNorm: (state.speed - SPEED.START) / (SPEED.MAX - SPEED.START), activePowerUp: state.activePowerUp,
-      powerUpTimeLeft: state.powerUpTimeLeft, powerUpDuration: state.powerUpDuration, ghostDistances: ghosts.ghostDistances });
+      powerUpTimeLeft: state.powerUpTimeLeft, powerUpDuration: state.powerUpDuration, ghostDistances: ghosts.ghostDistances,
+      stage: state.stage, stageName: state.stageName });
   }
   function tick(dt) {
     if (!state.running || state.paused) return;
@@ -171,8 +203,9 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
     if (collision.hitBigRamp && !state.gliding) triggerHop(true); else if (collision.hitRamp && !state.gliding) triggerHop(false);
     if (collision.coinsCollected.length) { state.coins += collision.coinsCollected.length; state.score += collision.coinsCollected.length * SCORE.COIN_VALUE; for (const pos of collision.coinsCollected) effects.emitCoinBurst(pos); audio.playCoin(Math.min(10, state.coins - 1)); }
     state.score += Math.max(0, state.s - previousS) * SCORE.PER_METER;
+    syncStage(false);
     if (!state.debugRun) ghosts.recordSample(state.runElapsed, state.s, riding.playerU, state.arm, state.airHeight, state.gliding);
-    ghosts.update(dt, state.runElapsed); trackBuilder.update(state.s); updateCamera(riding.frame, dt, airborneMode);
+    ghosts.update(dt, state.runElapsed); trackBuilder.update(state.s, dt); updateCamera(riding.frame, dt, airborneMode);
     effects.update(dt, camera.position, riding.playerPos, { running: true, gliding: airborneMode, speedNorm: (state.speed - SPEED.START) / (SPEED.MAX - SPEED.START), onSlide: !airborneMode && state.airHeight <= 0.05 });
     audio.updateAmbient({ running: true, speedNorm: (state.speed - SPEED.START) / (SPEED.MAX - SPEED.START), gliding: airborneMode }); refreshHud();
   }
@@ -189,8 +222,33 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
     if (power) entities.spawnDebugEncounter(targetName, state.s, state.arm);
     else if (!['fork', 'glider'].includes(targetName)) entities.spawnDebugEncounter(targetName, state.s, state.arm);
     entities.update(0, state.s, state.arm, state.speed);
-    const riding = placePenguin(state.s, 0, 0, false, true); updateCamera(riding.frame, 0, false, true); refreshHud();
+    const riding = placePenguin(state.s, 0, 0, false, true); updateCamera(riding.frame, 0, false, true); syncStage(true); refreshHud();
     return { s: state.s, mode: state.mode, arm: state.arm };
+  }
+  function fastForward(distanceMeters, { immediate = false } = {}) {
+    const parsed = Number(distanceMeters);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) {
+      throw new RangeError(`Invalid fastForward distance: ${distanceMeters}`);
+    }
+    if (!state.running) startRun();
+    const targetDistance = parsed;
+    state.s = targetDistance;
+    state.distance = targetDistance;
+    state.arm = 'center';
+    state.lateral = 0;
+    state.airHeight = 0;
+    hopActive = false;
+    jumpVelocity = 0;
+    lateralSpeed = 0;
+    state.debugRun = true;
+    syncStage(immediate);
+    trackBuilder.update(state.s, 0);
+    entities.reset();
+    entities.update(0, state.s, state.arm, state.speed);
+    const riding = placePenguin(state.s, 0, 0, false, true);
+    updateCamera(riding.frame, 0, false, true);
+    refreshHud();
+    return { stage: state.stage, stageName: state.stageName, distance: state.distance };
   }
   function updateShowcase(dt, now) {
     const s = 30 + Math.sin(now * 0.00022) * 2.5, frame = track.sample(s, 'center');
@@ -199,5 +257,5 @@ export function createSession({ track, trackBuilder, penguin, ghosts, entities, 
     penguin.update(dt, { steerNorm: 0, bankRad: 0, speedNorm: 0.28, mode: 'slide', airHeight: 0, waddlePulse: now * 0.0015, crashed: false });
     trackBuilder.update(s); updateCamera(frame, dt, false); effects.update(dt, camera.position, penguin.group.position, { running: false });
   }
-  return { state, startRun, pauseRun, resumeRun, returnToMenu, toggleMute, tick, debugJumpTo, updateShowcase, refreshHud };
+  return { state, startRun, pauseRun, resumeRun, returnToMenu, toggleMute, tick, debugJumpTo, fastForward, updateShowcase, refreshHud };
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAMERA } from './shared/constants.js';
+import { computeAdaptiveVerticalFov } from './shared/biomes.js';
 import { loadStats } from './shared/storage.js';
 import { HudController } from './features/ui/hudController.js';
 import { SteeringInput } from './features/input/steering.js';
@@ -68,21 +69,24 @@ function resize() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
+  camera.fov = computeAdaptiveVerticalFov(camera.aspect, 82, 54, 95);
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize, { passive: true });
+window.addEventListener('orientationchange', resize, { passive: true });
 resize();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && session.state.running && !session.state.paused) session.pauseRun();
 });
 
 const hook = {};
-for (const key of ['running', 'score', 'distance', 'coins', 'speed', 'mode', 'arm', 'gliding', 'best', 'bestDistance', 'lateral', 'paused', 'muted', 'nearMisses', 'activePowerUp', 'powerUpTimeLeft', 'airTime', 'lastAirTime', 'airHeight', 'runElapsed', 'smashes', 'landings']) {
+for (const key of ['running', 'score', 'distance', 'coins', 'speed', 'mode', 'arm', 'gliding', 'best', 'bestDistance', 'lateral', 'paused', 'muted', 'nearMisses', 'activePowerUp', 'powerUpTimeLeft', 'airTime', 'lastAirTime', 'airHeight', 'runElapsed', 'smashes', 'landings', 'stage', 'stageName']) {
   Object.defineProperty(hook, key, { enumerable: true, get: () => session.state[key] });
 }
 Object.defineProperty(hook, 'ghostCount', { enumerable: true, get: () => ghosts.ghostCount });
 Object.defineProperty(hook, 'ghostDistances', { enumerable: true, get: () => ghosts.ghostDistances });
 Object.defineProperty(hook, 'fairness', { enumerable: true, get: () => entities.getFairnessLog() });
+Object.defineProperty(hook, 'fastForward', { enumerable: true, value: (distance, opts) => session.fastForward(distance, opts) });
 if (new URLSearchParams(window.location.search).get('debug') === '1') {
   Object.defineProperty(hook, 'debugJumpTo', { enumerable: true, value: (target) => session.debugJumpTo(target) });
 }

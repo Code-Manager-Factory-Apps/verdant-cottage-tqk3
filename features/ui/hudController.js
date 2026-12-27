@@ -7,6 +7,8 @@ export class HudController {
       hud: document.getElementById('hud'),
       speedLines: document.getElementById('speedLines'),
       toast: document.getElementById('toastBanner'),
+      stageBanner: document.getElementById('stageBanner'),
+      hudStage: document.getElementById('hudStage'),
       menu: document.getElementById('screenMenu'),
       pause: document.getElementById('screenPause'),
       results: document.getElementById('screenResults'),
@@ -32,6 +34,7 @@ export class HudController {
       resReason: document.getElementById('resReason'),
     };
     this.toastTimer = 0;
+    this.stageBannerTimer = 0;
     this.muted = false;
     this.screen = 'menu';
     this.bind('btnPlay', 'onPlay');
@@ -57,6 +60,7 @@ export class HudController {
     const active = screen === 'pause' ? 'pause' : screen === 'results' ? 'results' : screen === 'menu' ? 'menu' : null;
     this.screen = screen;
     this.clearToast();
+    this.clearStageBanner();
     for (const name of ['menu', 'pause', 'results']) {
       const element = this.elements[name];
       if (!element) continue;
@@ -88,12 +92,15 @@ export class HudController {
     powerUpTimeLeft = 0,
     powerUpDuration = 1,
     ghostDistances = [],
+    stage = 1,
+    stageName = 'Daybreak Ice',
   } = {}) {
     this.speedNorm = Number.isFinite(speedNorm) ? speedNorm : 0;
     this.setText(this.elements.distance, this.integer(distance));
     this.setText(this.elements.coins, this.integer(coins));
     this.setText(this.elements.speed, this.integer(speedKmh));
     this.setText(this.elements.score, this.integer(score));
+    this.setText(this.elements.hudStage, `STAGE ${this.integer(stage)} · ${String(stageName).toUpperCase()}`);
     const gliding = mode === 'glider' || mode === 'gliding';
     const flying = mode === 'flight';
     if (this.elements.mode) {
@@ -187,6 +194,26 @@ export class HudController {
     if (!this.elements.toast) return;
     this.elements.toast.classList.remove('visible', 'accent-gold', 'accent-coral');
     this.elements.toast.textContent = '';
+  }
+
+  showStageBanner(stage, stageName) {
+    const banner = this.elements.stageBanner;
+    if (!banner || this.screen !== 'playing') return;
+    window.clearTimeout(this.stageBannerTimer);
+    banner.textContent = `STAGE ${this.integer(stage)} · ${String(stageName).toUpperCase()}`;
+    banner.classList.add('visible');
+    this.stageBannerTimer = window.setTimeout(() => {
+      banner.classList.remove('visible');
+      banner.textContent = '';
+    }, 2500);
+  }
+
+  clearStageBanner() {
+    window.clearTimeout(this.stageBannerTimer);
+    this.stageBannerTimer = 0;
+    if (!this.elements.stageBanner) return;
+    this.elements.stageBanner.classList.remove('visible');
+    this.elements.stageBanner.textContent = '';
   }
 
   integer(value) {
